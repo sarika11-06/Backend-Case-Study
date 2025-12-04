@@ -1,0 +1,86 @@
+A. Database Schema
+-- 1. Companies
+CREATE TABLE companies (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL
+);
+
+-- 2. Warehouses
+CREATE TABLE warehouses (
+    id SERIAL PRIMARY KEY,
+    company_id INT REFERENCES companies(id),
+    name VARCHAR(255) NOT NULL,
+    location VARCHAR(255)
+);
+
+-- 3. Products
+CREATE TABLE products (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255) NOT NULL,
+    sku VARCHAR(100) UNIQUE NOT NULL,
+    price DECIMAL(10,2) NOT NULL,
+    product_type VARCHAR(50) DEFAULT 'single',  -- single/bundle
+    threshold INT DEFAULT 10                    -- low-stock threshold
+);
+
+-- 4. Inventory
+CREATE TABLE inventory (
+    id SERIAL PRIMARY KEY,
+    product_id INT REFERENCES products(id),
+    warehouse_id INT REFERENCES warehouses(id),
+    quantity INT DEFAULT 0,
+    UNIQUE (product_id, warehouse_id)
+);
+
+-- 5. Inventory Logs
+CREATE TABLE inventory_logs (
+    id SERIAL PRIMARY KEY,
+    inventory_id INT REFERENCES inventory(id),
+    old_quantity INT,
+    new_quantity INT,
+    change_type VARCHAR(50),  -- sale, restock etc.
+    changed_at TIMESTAMP DEFAULT NOW()
+);
+
+-- 6. Suppliers
+CREATE TABLE suppliers (
+    id SERIAL PRIMARY KEY,
+    name VARCHAR(255),
+    contact_email VARCHAR(255)
+);
+
+-- 7. Supplier Products (many-to-many)
+CREATE TABLE supplier_products (
+    supplier_id INT REFERENCES suppliers(id),
+    product_id INT REFERENCES products(id),
+    PRIMARY KEY (supplier_id, product_id)
+);
+
+-- 8. Bundles (product→component mapping)
+CREATE TABLE product_bundles (
+    bundle_id INT REFERENCES products(id),
+    component_id INT REFERENCES products(id),
+    quantity INT DEFAULT 1,
+    PRIMARY KEY(bundle_id, component_id)
+);
+
+B. Missing Requirements
+How do bundles affect inventory?
+Can a product have multiple suppliers?
+Do we track user who updated inventory?
+What counts as “recent sales activity”? (7 days? 30 days?)
+Do suppliers provide delivery time?
+Do we need soft-deletion for products & warehouses?
+Should inventory logs store order_id?
+
+
+
+ C. Design Decisions Justification
+
+Unique SKU index → required for global uniqueness
+Inventory has unique(product_id, warehouse_id) → ensures no duplicates
+Decimal price → avoids float rounding issues
+Inventory logs table → enables stock history, forecasting
+Product Bundles table → flexible for kits, combos
+Foreign key constraints → ensures data consistency
+Indexes on sku, warehouse_id, supplier_id → improves performance
