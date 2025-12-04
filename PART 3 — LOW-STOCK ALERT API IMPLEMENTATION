@@ -1,0 +1,71 @@
+Endpoint
+GET /api/companies/<company_id>/alerts/low-stock
+
+Business Rules Implemented
+Threshold varies per product
+Only products with recent sales activity
+Multi-warehouse support
+Supplier information included
+Calculates estimated days until stockout
+
+API CODE (Python + Flask)
+from flask import jsonify
+from sqlalchemy import func
+from datetime import datetime, timedelta
+
+@app.route("/api/companies/<int:company_id>/alerts/low-stock", methods=["GET"])
+def low_stock(company_id):
+    
+    # 1. Define what "recent" means (assumption)
+    recent_days = 30
+    recent_date = datetime.now() - timedelta(days=recent_days)
+
+    # 2. Query inventory + products + warehouses + suppliers + recent activity
+    rows = db.session.query(
+        Product.id.label("pid"),
+        Product.name.label("pname"),
+        Product.sku,
+        Warehouse.id.label("wid"),
+        Warehouse.name.label("wname"),
+        Inventory.quantity,
+        Product.threshold,
+        Supplier.id.label("sid"),
+        Supplier.name.label("sname"),
+        Supplier.contact_email
+    ).join(Inventory, Inventory.product_id == Product.id)\
+     .join(Warehouse, Warehouse.id == Inventory.warehouse_id)\
+     .join(SupplierProducts, SupplierProducts.product_id == Product.id)\
+     .join(Supplier, Supplier.id == SupplierProducts.supplier_id)\
+     .join(InventoryLogs, InventoryLogs.inventory_id == Inventory.id)\
+     .filter(Warehouse.company_id == company_id)\
+     .filter(Inventory.quantity < Product.threshold)\
+     .filter(InventoryLogs.changed_at >= recent_date)\
+     .all()
+
+    alerts = []
+
+    for row in rows:
+        # Simple stockout estimate
+        avg_daily_sales = 1  # assumption if not provided by system
+        days_until_stockout = row.quantity / avg_daily_sales if avg_daily_sales > 0 else None
+
+        alerts.append({
+            "product_id": row.pid,
+            "product_name": row.pname,
+            "sku": row.sku,
+            "warehouse_id": row.wid,
+            "warehouse_name": row.wname,
+            "current_stock": row.quantity,
+            "threshold": row.threshold,
+            "days_until_stockout": days_until_stockout,
+            "supplier": {
+                "id": row.sid,
+                "name": row.sname,
+                "contact_email": row.contact_email
+            }
+        })
+
+    return jsonify({
+        "alerts": alerts,
+        "total_alerts": len(alerts)
+    })
