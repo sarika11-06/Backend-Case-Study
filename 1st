@@ -1,0 +1,90 @@
+CODE REVIEW & DEBUGGING
+
+
+A. Issues Identified
+1. No validation for required fields
+2. SKU uniqueness not checked
+3. Product can exist in multiple warehouses, but code forces warehouse_id inside product
+4. Price should be Decimal but may come as string
+5. No check if warehouse_id exists
+6. Two separate commits
+7. No transaction handling
+8. No duplicate SKU handling
+9. No error handling
+10. Missing optional field handling
+
+
+ B. Impact in Production
+App crashes on missing fields
+Duplicate SKUs break system consistency
+Product created but inventory missing → broken reports
+Wrong warehouse_id leads to orphaned inventory
+Financial loss due to incorrect decimal price
+No meaningful error messages to frontend
+Data corruption without rollback
+
+
+
+C. Corrected & Improved Code (Python + Flask)
+
+from flask import request, jsonify
+from decimal import Decimal
+from app import app, db
+from models import Product, Warehouse, Inventory
+
+@app.route('/api/products', methods=['POST'])
+def create_product():
+    data = request.get_json()
+
+    # -------------------------
+    # 1. Validate required fields
+    # -------------------------
+    required_fields = ['name', 'sku', 'price', 'warehouse_id', 'initial_quantity']
+    for field in required_fields:
+        if field not in data:
+            return jsonify({"error": f"'{field}' is required"}), 400
+
+    # -------------------------
+    # 2. SKU uniqueness check
+    # -------------------------
+    if Product.query.filter_by(sku=data['sku']).first():
+        return jsonify({"error": "SKU must be unique"}), 400
+
+    # -------------------------
+    # 3. Ensure warehouse exists
+    # -------------------------
+    warehouse = Warehouse.query.get(data['warehouse_id'])
+    if not warehouse:
+        return jsonify({"error": "Invalid warehouse_id"}), 400
+
+    try:
+        # Begin transaction
+        # -------------------------
+        # 4. Create product
+        # -------------------------
+        product = Product(
+            name=data['name'],
+            sku=data['sku'],
+            price=Decimal(str(data['price']))  # prevent float precision issues
+        )
+        db.session.add(product)
+        db.session.flush()  # ensures product.id is generated
+
+        # -------------------------
+        # 5. Create inventory entry
+        # -------------------------
+        inventory = Inventory(
+            product_id=product.id,
+            warehouse_id=data['warehouse_id'],
+            quantity=data['initial_quantity']
+        )
+        db.session.add(inventory)
+
+        # Commit both together
+        db.session.commit()
+
+        return jsonify({"message": "Product created", "product_id": product.id}), 201
+
+    except Exception as e:
+        db.session.rollback()
+        return jsonify({"error": str(e)}), 500
